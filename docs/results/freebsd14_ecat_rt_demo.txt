@@ -1,0 +1,13 @@
+3 slave(s) on vtnet1, process image 13 out + 23 in bytes, expected WKC 9
+  #1 SimIO-8 DO/DI loopback   vendor 0x00000eca product 0x00010001    8/ 24 bits  <- digital I/O loopback
+  #2 SimAxis velocity drive   vendor 0x00000eca product 0x00020001   48/ 80 bits  <- axis X
+  #3 SimAxis velocity drive   vendor 0x00000eca product 0x00020001   48/ 80 bits  <- axis Y
+all slaves OPERATIONAL
+control loop running: 1000 us cycle, SCHED_FIFO priority 60, 10 s
+
+=== ecat_rt_demo report: 10000 cycles of 1000 us on vtnet1 ===
+wake-up latency  min    7.3  avg   71.5  p99    119  p99.9   2557  max 11461.7 us
+frame round-trip min   84.9  avg  187.0  p99    466  p99.9   2906  max 12868.0 us
+overruns 171   WKC errors 17 (expected WKC 9)
+I/O loopback     9970 checked, 0 mismatches
+axis tracking    rms 923  max 5286 counts (amplitude 200000)

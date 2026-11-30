@@ -61,6 +61,7 @@ static int bpf_open(const char *ifname, u_int *buflen)
    if (ioctl(fd, BIOCSETIF, &ifr) < 0 ||    /* attach to the NIC */
        ioctl(fd, BIOCIMMEDIATE, &one) < 0 || /* no batching */
        ioctl(fd, BIOCSHDRCMPLT, &one) < 0 || /* we write the source MAC */
+       ioctl(fd, BIOCPROMISC, NULL) < 0 ||   /* replies go to our made-up MAC */
        ioctl(fd, BIOCSETF, &prog) < 0 ||     /* kernel-side filter */
        ioctl(fd, BIOCGBLEN, buflen) < 0)     /* read() must use this size */
    {

@@ -1,0 +1,96 @@
+SOEM (Simple Open EtherCAT Master)
+Slaveinfo
+Starting slaveinfo
+ecx_init on vtnet1 succeeded.
+3 slaves found and configured.
+Calculated workcounter 9
+
+Slave:1
+ Name:SimIO-8 DO/DI loopback
+ Output size: 8bits
+ Input size: 24bits
+ State: 4
+ Delay: 0[ns]
+ Has DC: 0
+ Activeports:1.1.0.0
+ Configured address: 1001
+ Man: 00000eca ID: 00010001 Rev: 00000001
+ SM0 A:0f00 L:   1 F:00010044 Type:3
+ SM1 A:1000 L:   3 F:00010000 Type:4
+ FMMU0 Ls:00000000 Ll:   1 Lsb:0 Leb:7 Ps:0f00 Psb:0 Ty:02 Act:01
+ FMMU1 Ls:0000000d Ll:   3 Lsb:0 Leb:7 Ps:1000 Psb:0 Ty:01 Act:01
+ FMMUfunc 0:1 1:2 2:0 3:0
+ MBX length wr: 0 rd: 0 MBX protocols : 00
+ CoE details: 00 FoE details: 00 EoE details: 00 SoE details: 00
+ Ebus current: 0[mA]
+ only LRD/LWR:0
+PDO mapping according to SII :
+  SM0 RXPDO 0x1600 Outputs
+     addr b   index: sub bitl data_type    name
+  [0x0000.0] 0x7000:0x01 0x08 UNSIGNED8    DO
+  SM1 TXPDO 0x1A00 Inputs
+     addr b   index: sub bitl data_type    name
+  [0x000D.0] 0x6000:0x01 0x08 UNSIGNED8    DI
+  [0x000E.0] 0x6000:0x02 0x10 UNSIGNED16   Counter
+
+Slave:2
+ Name:SimAxis velocity drive
+ Output size: 48bits
+ Input size: 80bits
+ State: 4
+ Delay: 0[ns]
+ Has DC: 0
+ Activeports:1.1.0.0
+ Configured address: 1002
+ Man: 00000eca ID: 00020001 Rev: 00000001
+ SM0 A:1100 L:   6 F:00010064 Type:3
+ SM1 A:1180 L:  10 F:00010020 Type:4
+ FMMU0 Ls:00000001 Ll:   6 Lsb:0 Leb:7 Ps:1100 Psb:0 Ty:02 Act:01
+ FMMU1 Ls:00000010 Ll:  10 Lsb:0 Leb:7 Ps:1180 Psb:0 Ty:01 Act:01
+ FMMUfunc 0:1 1:2 2:0 3:0
+ MBX length wr: 0 rd: 0 MBX protocols : 00
+ CoE details: 00 FoE details: 00 EoE details: 00 SoE details: 00
+ Ebus current: 0[mA]
+ only LRD/LWR:0
+PDO mapping according to SII :
+  SM0 RXPDO 0x1600 Command
+     addr b   index: sub bitl data_type    name
+  [0x0001.0] 0x6040:0x00 0x10 UNSIGNED16   Controlword
+  [0x0003.0] 0x60FF:0x00 0x20 INTEGER32    Target velocity
+  SM1 TXPDO 0x1A00 Feedback
+     addr b   index: sub bitl data_type    name
+  [0x0010.0] 0x6041:0x00 0x10 UNSIGNED16   Statusword
+  [0x0012.0] 0x6064:0x00 0x20 INTEGER32    Position actual
+  [0x0016.0] 0x606C:0x00 0x20 INTEGER32    Velocity actual
+
+Slave:3
+ Name:SimAxis velocity drive
+ Output size: 48bits
+ Input size: 80bits
+ State: 4
+ Delay: 0[ns]
+ Has DC: 0
+ Activeports:1.0.0.0
+ Configured address: 1003
+ Man: 00000eca ID: 00020001 Rev: 00000001
+ SM0 A:1100 L:   6 F:00010064 Type:3
+ SM1 A:1180 L:  10 F:00010020 Type:4
+ FMMU0 Ls:00000007 Ll:   6 Lsb:0 Leb:7 Ps:1100 Psb:0 Ty:02 Act:01
+ FMMU1 Ls:0000001a Ll:  10 Lsb:0 Leb:7 Ps:1180 Psb:0 Ty:01 Act:01
+ FMMUfunc 0:1 1:2 2:0 3:0
+ MBX length wr: 0 rd: 0 MBX protocols : 00
+ CoE details: 00 FoE details: 00 EoE details: 00 SoE details: 00
+ Ebus current: 0[mA]
+ only LRD/LWR:0
+PDO mapping according to SII :
+  SM0 RXPDO 0x1600 Command
+     addr b   index: sub bitl data_type    name
+  [0x0007.0] 0x6040:0x00 0x10 UNSIGNED16   Controlword
+  [0x0009.0] 0x60FF:0x00 0x20 INTEGER32    Target velocity
+  SM1 TXPDO 0x1A00 Feedback
+     addr b   index: sub bitl data_type    name
+  [0x001A.0] 0x6041:0x00 0x10 UNSIGNED16   Statusword
+  [0x001C.0] 0x6064:0x00 0x20 INTEGER32    Position actual
+  [0x0020.0] 0x606C:0x00 0x20 INTEGER32    Velocity actual
+End slaveinfo, close socket
+End program

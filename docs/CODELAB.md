@@ -119,6 +119,7 @@ static int bpf_open(const char *ifname, u_int *buflen)
    ioctl(fd, BIOCSETIF, &ifr);                   /* attach to the NIC, e.g. "vtnet1" */
    ioctl(fd, BIOCIMMEDIATE, &one);               /* deliver every frame immediately */
    ioctl(fd, BIOCSHDRCMPLT, &one);               /* we supply the source MAC */
+   ioctl(fd, BIOCPROMISC, NULL);                 /* accept frames to our made-up MAC */
    ioctl(fd, BIOCSETF, &prog);                   /* filter in the stack, not in your app */
    ioctl(fd, BIOCGBLEN, buflen);                 /* read() MUST use this buffer size */
    u_int dir = BPF_D_IN;
@@ -245,7 +246,11 @@ reply seq=0 rtt=... us
 vtnet1: 20/20 replies, rtt min/avg/max = .../.../... us
 ```
 
-If you see `timeout` lines, check in this order: the NIC is up (`ifconfig vtnet1`),
+If you see `timeout` lines, first make sure promiscuous mode is on
+(`BIOCPROMISC`). The reply is addressed to the made-up source MAC we wrote,
+not to the NIC's own MAC, so a non-promiscuous NIC silently drops it. We hit
+exactly this bug while writing this codelab: the peer log showed every frame
+echoed, yet `rawping` saw nothing. After that, check: the NIC is up (`ifconfig vtnet1`),
 the echo peer is running and printed `echoed ...`, you are root, and the MAC in
 the filter matches (the example accepts replies whose destination starts with `02`).
 

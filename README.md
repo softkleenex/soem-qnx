@@ -178,7 +178,7 @@ can plot with `python3 tools/plot_trace.py trace.csv`.
 |---|---|---|
 | macOS 27 (arm64, clang) | full `tests/run_host_tests.sh`, `-Werror` | pass |
 | Ubuntu 24.04 (gcc 13) | full `tests/run_host_tests.sh`, `-Werror` | pass |
-| FreeBSD 14.4 VM (`bpf(4)`, the stack io-sock derives from) | `slaveinfo` + `ecat_rt_demo` over `/dev/bpf` on a QEMU `-netdev dgram` NIC | see [docs/TESTING.md](docs/TESTING.md) |
+| FreeBSD 14.4 VM (`bpf(4)`, the stack io-sock derives from) | `slaveinfo` + `ecat_rt_demo` over `/dev/bpf` on a QEMU `-netdev dgram` NIC | pass: 3 slaves to OP, 10000 cycles, 0 I/O mismatches ([details](docs/TESTING.md)) |
 | QNX OS 8.0 QSTI (QEMU x86_64) | `target_demo.sh` | see [docs/TESTING.md](docs/TESTING.md) |
 
 ## Upstreaming

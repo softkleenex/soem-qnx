@@ -1,0 +1,27 @@
+name: host-tests
+
+# Builds the QNX port of SOEM for Linux/macOS hosts (same sources, udp
+# transport) and runs the end-to-end tests against the virtual EtherCAT segment.
+# QNX cross builds need the (licensed) QNX SDP and are run locally, see README.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja || true
+      - name: Build and test
+        run: tests/run_host_tests.sh

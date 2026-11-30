@@ -1,0 +1,5 @@
+name=SOEM (Simple Open EtherCAT Master)
+url=https://github.com/OpenEtherCATsociety/SOEM
+commit=49fc34923b973c17700592319159af22157350c9
+describe=v2.0.1-based master (2026-10-14)
+license=GPL-3.0-only OR commercial (we use GPL-3.0)

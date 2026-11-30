@@ -1,0 +1,31 @@
+# CMake toolchain file for QNX SDP 8.0 (qcc).
+#
+#   source ~/qnx800/qnxsdp-env.sh
+#   cmake -DCMAKE_TOOLCHAIN_FILE=cmake/qnx.nto.toolchain.cmake -DQNX_ARCH=x86_64 ...
+#
+# QNX_ARCH: x86_64 (QEMU / PC targets) or aarch64le (Raspberry Pi 4/5, QEMU virt).
+# Same conventions as github.com/qnx-ports/build-files.
+set(QNX TRUE)
+set(CMAKE_SYSTEM_NAME QNX)
+set(CMAKE_SYSTEM_VERSION 8.0.0)
+
+if(NOT QNX_ARCH)
+  set(QNX_ARCH x86_64)
+endif()
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES QNX_ARCH)
+set(CMAKE_SYSTEM_PROCESSOR ${QNX_ARCH})
+
+if(NOT DEFINED ENV{QNX_HOST} OR NOT DEFINED ENV{QNX_TARGET})
+  message(FATAL_ERROR "QNX_HOST/QNX_TARGET not set: source qnxsdp-env.sh first")
+endif()
+
+set(CMAKE_C_COMPILER qcc)
+set(CMAKE_CXX_COMPILER q++)
+set(CMAKE_C_COMPILER_TARGET gcc_nto${QNX_ARCH})
+set(CMAKE_CXX_COMPILER_TARGET gcc_nto${QNX_ARCH})
+
+set(CMAKE_FIND_ROOT_PATH $ENV{QNX_TARGET} $ENV{QNX_TARGET}/${QNX_ARCH})
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)

@@ -1,0 +1,17 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 13cbd82..12322e6 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -181,7 +181,11 @@ if(SOEM_BUILD_SAMPLES)
+ endif()
+ 
+ # Platform configuration
+-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/${CMAKE_SYSTEM_NAME}.cmake)
++# SOEM_PLATFORM selects the osal/oshw port. It defaults to the target system
++# name, but can be overridden, e.g. to build the QNX port on a Linux host for
++# testing (-DSOEM_PLATFORM=QNX).
++set(SOEM_PLATFORM ${CMAKE_SYSTEM_NAME} CACHE STRING "osal/oshw port to build")
++include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/${SOEM_PLATFORM}.cmake)
+ 
+ include (InstallRequiredSystemLibraries)
+ set (CPACK_RESOURCE_FILE_LICENSE "${SOEM_SOURCE_DIR}/LICENSE.md")

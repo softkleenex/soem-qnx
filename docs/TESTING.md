@@ -59,7 +59,7 @@ ecat_rt_demo vtnet1 -d 10
 
 Results (2026-11-30, FreeBSD 14.4-RELEASE arm64 guest, 4 vCPU, hvf, on an M4 Pro Mac):
 
-- SOEM + this port built natively in the guest with `-Werror` (clang 19); the BPF path is active (`__FreeBSD__`).
+- SOEM + this port built natively in the guest with `-Werror` (base system clang); the BPF path is active (`__FreeBSD__`).
 - `slaveinfo vtnet1 -map`: **3 slaves found and configured, calculated workcounter 9**, SII names and
   PDO mappings decoded ([full output](results/freebsd14_slaveinfo.txt)).
 - `ecat_rt_demo vtnet1 -d 10`: all slaves OPERATIONAL, **10000 cycles, I/O loopback 9970 checked / 0 mismatches**

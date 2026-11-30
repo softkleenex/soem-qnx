@@ -1,5 +1,7 @@
 # soem-qnx: an EtherCAT master for QNX OS 8.0
 
+[![host-tests](https://github.com/softkleenex/soem-qnx/actions/workflows/host-tests.yml/badge.svg)](https://github.com/softkleenex/soem-qnx/actions/workflows/host-tests.yml)
+
 **soem-qnx** ports [SOEM](https://github.com/OpenEtherCATsociety/SOEM), the
 widely used open-source EtherCAT master, to **QNX OS 8.0**. It also includes
 a **virtual EtherCAT segment**, so you can develop and demo EtherCAT

@@ -51,13 +51,21 @@ else
   DISPLAY_ARGS=(-vga none -nographic)
 fi
 
+# -netdev dgram needs QEMU >= 7.2; older QEMU (e.g. Ubuntu 20.04's 4.2) has the
+# equivalent "socket,udp=" backend with the same one-frame-per-datagram framing.
+if "$QEMU" -netdev help 2>/dev/null | grep -qx dgram; then
+  ECAT_NETDEV="dgram,id=ecat0,local.type=inet,local.host=127.0.0.1,local.port=$QEMU_ECAT_PORT,remote.type=inet,remote.host=127.0.0.1,remote.port=$SIM_PORT"
+else
+  ECAT_NETDEV="socket,id=ecat0,udp=127.0.0.1:$SIM_PORT,localaddr=127.0.0.1:$QEMU_ECAT_PORT"
+fi
+
 echo "QNX QSTI: $QSTI_DIR  accel=$ACCEL  ssh: localhost:$SSH_PORT  EtherCAT NIC -> udp 127.0.0.1:$SIM_PORT"
 exec "$QEMU" "${ACCEL_ARGS[@]}" -smp "$SMP" -m "$MEM" \
   -kernel "$IFS_BIN" \
   -drive file="$DISK",if=ide,id=drv0 \
   -netdev user,id=net0,hostfwd=tcp:127.0.0.1:"$SSH_PORT"-:22 \
   -device virtio-net-pci,netdev=net0,mac=52:54:00:91:01:ea \
-  -netdev dgram,id=ecat0,local.type=inet,local.host=127.0.0.1,local.port="$QEMU_ECAT_PORT",remote.type=inet,remote.host=127.0.0.1,remote.port="$SIM_PORT" \
+  -netdev "$ECAT_NETDEV" \
   -device virtio-net-pci,netdev=ecat0,mac=52:54:00:ec:a7:01 \
   -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-pci,rng=rng0 \
   -serial mon:stdio "${DISPLAY_ARGS[@]}"

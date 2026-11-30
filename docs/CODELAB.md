@@ -1,6 +1,6 @@
 # Codelab: Raw Ethernet on QNX 8.0, porting an `AF_PACKET` library to io-sock BPF and testing it in QEMU without hardware
 
-**Duration:** about 60 minutes · **Level:** intermediate · **QNX version:** QNX OS 8.0 (SDP 8.0, io-sock)
+**Duration:** about 70 minutes · **Level:** intermediate · **QNX version:** QNX OS 8.0 (SDP 8.0, io-sock)
 
 Industrial and automotive protocols such as EtherCAT, PROFINET RT, AVB/TSN
 talkers, or a custom sensor link put their own frames straight onto Ethernet
@@ -217,6 +217,11 @@ exactly this to the QSTI's normal QEMU command line:
 -device virtio-net-pci,netdev=ecat0,mac=52:54:00:ec:a7:01
 ```
 
+QEMU older than 7.2 (for example Ubuntu 20.04's 4.2) has no `dgram` backend.
+`socket,udp=127.0.0.1:6001,localaddr=127.0.0.1:6000` uses the same
+one-frame-per-datagram framing, and `run_qnx_ecat.sh` switches to it
+automatically.
+
 ```bash
 qemu/run_qnx_ecat.sh ~/qnx800/images/qemu/qemu
 ```
@@ -233,17 +238,28 @@ ifconfig vtnet1 up
 
 ## 7. Run it (5 min)
 
-Copy the binary to the target and run it as root, since `/dev/bpf` is privileged:
+Copy the binary to the target and run it as root, since `/dev/bpf` is
+privileged. The QSTI's first NIC uses QEMU user networking, where the host is
+`10.0.2.2`. The simplest copy is to serve the build directory from the host and
+fetch it with `curl` on the QNX console (log in as root/root):
 
 ```bash
-scp -P 2222 rawping root@localhost:/tmp/
-ssh -p 2222 root@localhost /tmp/rawping vtnet1 20 20000
+python3 qemu/fileserve.py build/qnx-x86_64/install/bin      # host, port 8000
 ```
 
+```sh
+# QNX console
+cd /tmp && curl -s -O http://10.0.2.2:8000/rawping && chmod +x rawping
+./rawping vtnet1 20 20000
 ```
-reply seq=0 rtt=... us
+
+Output on QNX OS 8.0 (QSTI in QEMU/KVM, [full output](results/qnx800_rawping.txt)):
+
+```
+reply seq=0 rtt=331.0 us
+reply seq=1 rtt=316.5 us
 ...
-vtnet1: 20/20 replies, rtt min/avg/max = .../.../... us
+vtnet1: 20/20 replies, rtt min/avg/max = 316.5/428.7/738.8 us
 ```
 
 If you see `timeout` lines, first make sure promiscuous mode is on
@@ -279,25 +295,84 @@ Build and run the full EtherCAT demo against the virtual segment:
 
 ```bash
 scripts/build_qnx.sh x86_64
-python3 sim/ecatsim.py --listen 127.0.0.1:6001 --slaves io,axis,axis    # replaces echo_peer
-scp -P 2222 build/qnx-x86_64/install/bin/{slaveinfo,ecat_rt_demo} qemu/target_demo.sh root@localhost:/tmp/
-ssh -p 2222 root@localhost /tmp/target_demo.sh vtnet1 10
+qemu/run_demo.sh ~/qnx800/images/qemu/qemu   # ecatsim replaces echo_peer; runs slaveinfo + ecat_rt_demo
 ```
 
 ---
 
-## 9. Real-time checklist for raw-Ethernet loops on QNX
+## 9. How the loop wakes up on QNX: use a timer pulse (10 min)
+
+The first time we ran `ecat_rt_demo` on QNX 8.0 it reported 0 I/O errors, but
+also **10267 overruns in 10000 cycles**. The loop was running at 500 Hz, not
+1 kHz. Here is why, and the QNX-native fix.
+
+QNX timers expire on the system tick. On the QSTI, `clock_getres()` and
+`ClockPeriod()` both report 1 ms, and setting a finer tick with `ClockPeriod()`
+returns "Not supported". A POSIX loop that sleeps to absolute deadlines
+
+```c
+clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
+next += 1 ms;
+```
+
+wakes at the first tick after each deadline. Where the deadlines fall relative
+to the tick is random. If wake-up delay plus the frame round trip is longer
+than 1 ms, every cycle overruns. In two boots of the same image we measured
+9995 and 114 overruns per 10000 cycles.
+
+Instead, let the kernel generate the period, and let it wake you with a
+**pulse**. A pulse is QNX's small, non-blocking message:
+
+```c
+int chid = ChannelCreate(_NTO_CHF_PRIVATE);
+int coid = ConnectAttach(0, 0, chid, _NTO_SIDE_CHANNEL, 0);
+struct sigevent ev;
+SIGEV_PULSE_INIT(&ev, coid, SIGEV_PULSE_PRIO_INHERIT, _PULSE_CODE_MINAVAIL, 0);
+
+timer_t timer;
+struct itimerspec its = { .it_value = {0, 1000000}, .it_interval = {0, 1000000} };
+timer_create(CLOCK_MONOTONIC, &ev, &timer);
+timer_settime(timer, 0, &its, NULL);
+
+for (;;) {
+    struct _pulse pulse;
+    MsgReceivePulse(chid, &pulse, sizeof pulse, NULL);   /* one per period */
+    /* ... exchange process data ... */
+}
+```
+
+The periodic timer is locked to the tick, so the phase problem disappears. In
+the same two boots: 41 and 17 overruns per 10000 cycles, average cycle jitter
+about 40 µs ([numbers](TESTING.md#3-qnx-os-80-qsti-qemu-x86_64)).
+
+Two details matter when you measure:
+
+- The tick is not exactly 1.000 ms on PC hardware, so don't measure lateness
+  against an ideal 1 ms grid. That error grows with every cycle. Measure the
+  **cycle-period jitter** instead: time between two consecutive wake-ups minus
+  the cycle.
+- A timer pulse that is still pending is not queued a second time. After a long
+  stall (in a VM, the host can pause the whole guest), several expiries merge
+  into one wake-up. Count the gap divided by the cycle as missed cycles, so
+  they are not hidden.
+
+`ecat_rt_demo` does both (`-T pulse`, the default on QNX; `-T sleep` for the
+POSIX path). See `rt_thread()` in `apps/ecat_rt_demo/ecat_rt_demo.c`.
+
+---
+
+## 10. Real-time checklist for raw-Ethernet loops on QNX
 
 - [ ] Filter in BPF, not in your loop (`BIOCSETF`).
 - [ ] `BIOCIMMEDIATE` on, or you will see latency equal to "time until the buffer fills".
 - [ ] Capture inbound only (`BIOCSDIRECTION`), or your own transmissions come back to you.
 - [ ] Walk the `bpf_hdr` records; never assume one frame per `read()`.
-- [ ] Sleep to **absolute** deadlines: `clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, ...)`.
+- [ ] Drive the cycle with a periodic timer that sends a pulse (`timer_create` + `SIGEV_PULSE_INIT` + `MsgReceivePulse`), not with relative sleeps. If you sleep, sleep to **absolute** deadlines, and check the overrun count: on a 1 ms tick it can quietly halve your rate.
 - [ ] Create the thread as `SCHED_FIFO` via `PTHREAD_EXPLICIT_SCHED` attributes.
 - [ ] `mlockall(MCL_CURRENT | MCL_FUTURE)` before the loop starts.
 - [ ] Use priority-inheritance mutexes for anything shared with the loop.
-- [ ] Optional: `ClockPeriod()` for a finer tick, `ThreadCtl(_NTO_TCTL_RUNMASK, ...)` to pin the loop to a core.
-- [ ] Measure: record wake-up latency per cycle and look at p99.9 and max, not the average.
+- [ ] Optional: `ThreadCtl(_NTO_TCTL_RUNMASK, ...)` to pin the loop to a core. (`ClockPeriod()` cannot change the tick on the QNX 8.0 QSTI.)
+- [ ] Measure: record cycle-period jitter and overruns, and look at p99.9 and max, not the average.
 
 ## What you learned
 
@@ -305,3 +380,4 @@ ssh -p 2222 root@localhost /tmp/target_demo.sh vtnet1 10
 - How to map each `AF_PACKET` call to its BPF equivalent, and why the `bpf_hdr` loop matters.
 - How to give a QEMU QNX guest a "physical" Ethernet link to a host script with `-netdev dgram`.
 - How to test a real-time fieldbus stack end to end with no hardware.
+- Why a cyclic loop on QNX should be woken by a periodic timer pulse, and how to measure it fairly.

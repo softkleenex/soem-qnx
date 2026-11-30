@@ -33,6 +33,7 @@ apps/ecat_rt_demo/         1 kHz real-time control loop: 2-axis motion + I/O loo
 sim/ecatsim.py             virtual EtherCAT segment (ESC registers, SII EEPROM, AL state
                            machine, FMMUs, all datagram types), over QEMU's -netdev dgram
 qemu/run_qnx_ecat.sh       boots the QNX 8.0 QSTI image with a 2nd NIC wired to ecatsim
+qemu/run_demo.sh           one command: boot QNX, run the demo on the serial console, collect traces
 tests/run_host_tests.sh    end-to-end regression tests (real SOEM tools vs. the simulator)
 docs/CODELAB.md            tutorial: porting a raw-Ethernet Linux library to QNX 8.0 with BPF
 ```
@@ -48,6 +49,7 @@ pinned commit by `scripts/fetch_upstream.sh`. We do not copy its history.
  SOEM core: ec_main, ec_config, ec_coe ...      (unchanged upstream code)
  ─────────────────────────────────────────
  osal/qnx   clock_nanosleep(TIMER_ABSTIME), SCHED_FIFO, PTHREAD_PRIO_INHERIT
+            (ecat_rt_demo's cycle: periodic timer → pulse → MsgReceivePulse)
  oshw/qnx   nicdrv.c ── transport "vtnet1"  → /dev/bpf  (io-sock, raw Ethernet)
                      └─ transport "udp:ip:port" → UDP tunnel (simulator / CI)
  ─────────────────────────────────────────
@@ -124,17 +126,24 @@ Alternatively use the qnx-ports layout: `make -C qnx-ports/SOEM install`.
 
 ### 3. Run on QNX 8.0 in QEMU against the virtual segment
 
+Install the QNX 8.0 Quick Start Target Image (`com.qnx.qnx800.quickstart.qemu`)
+with QNX Software Center and unpack it (`~/qnx800/images/qemu/unpack_qemu_image.sh`).
+Then, on a Linux host with QEMU (KVM recommended):
+
 ```bash
-# host terminal 1: the EtherCAT segment (1 I/O module + 2 servo axes)
-python3 sim/ecatsim.py --listen 127.0.0.1:6001 --slaves io,axis,axis
-
-# host terminal 2: QNX 8.0 QSTI with vtnet1 wired to the simulator
-qemu/run_qnx_ecat.sh ~/qnx800/images/qemu/qemu
-
-# host terminal 3: copy the binaries and run the demo on the target (root/root)
-scp -P 2222 build/qnx-x86_64/install/bin/{slaveinfo,ecat_rt_demo} qemu/target_demo.sh root@localhost:/tmp/
-ssh -p 2222 root@localhost /tmp/target_demo.sh vtnet1 10
+qemu/run_demo.sh ~/qnx800/images/qemu/qemu
 ```
+
+This starts the simulator (1 I/O module + 2 servo axes) and a small file
+server, boots QNX with `vtnet1` wired to the simulator, logs in on the serial
+console (root/root), fetches the binaries with `curl`, and runs the session in
+[`qemu/demo_session.txt`](qemu/demo_session.txt): `slaveinfo vtnet1 -map`, then
+`ecat_rt_demo` in both wake-up modes. Traces land in `build/qemu-run/serve/upload/`.
+
+To drive it by hand instead: `python3 sim/ecatsim.py --listen 127.0.0.1:6001
+--slaves io,axis,axis` in one terminal, `qemu/run_qnx_ecat.sh <QSTI_DIR>` in
+another, and run `slaveinfo vtnet1 -map` / `ecat_rt_demo vtnet1` on the QNX
+console.
 
 On real hardware, connect the slaves to a spare NIC and pass its name
 (`ifconfig -a`) instead of `vtnet1`.
@@ -142,25 +151,42 @@ On real hardware, connect the slaves to a spare NIC and pass its name
 ## ecat_rt_demo
 
 A complete real-time application, not just a bring-up test. Each 1 ms cycle it
-sleeps to an absolute deadline in a `SCHED_FIFO` thread, runs a position
+wakes in a `SCHED_FIFO` thread, runs a position
 controller for two servo axes (they trace a circle), drives a running-light
 pattern on the digital outputs and checks that the looped-back inputs match
 the previous cycle, then exchanges everything in a single LRW frame. It
 finishes with a report:
 
+Measured on QNX OS 8.0 (QSTI in QEMU/KVM, 60 s at 1 kHz,
+[full session](docs/results/qnx800_qemu_session.txt)):
+
 ```
-=== ecat_rt_demo report: 6000 cycles of 1000 us on vtnet1 ===
-wake-up latency  min ...  avg ...  p99 ...  p99.9 ...  max ... us
-frame round-trip min ...  avg ...  p99 ...  p99.9 ...  max ... us
-overruns 0   WKC errors 0 (expected WKC 9)
-I/O loopback     5999 checked, 0 mismatches
-axis tracking    rms ...  max ... counts (amplitude 200000)
+control loop running: 1000 us cycle, SCHED_FIFO priority 60, 60 s, woken by a periodic timer pulse
+=== ecat_rt_demo report: 60000 cycles of 1000 us on vtnet1 ===
+cycle jitter     min    0.0  avg   36.1  p99    177  p99.9    668  max 16009.1 us  (|period - 1000 us|)
+frame round-trip min  252.1  avg  385.4  p99    618  p99.9   1221  max  3755.4 us
+overruns 84   WKC errors 0 (expected WKC 9)
+longest gap      17009.1 us between two cycles
+I/O loopback     59999 checked, 0 mismatches
+axis tracking    rms 1120  max 45164 counts (amplitude 200000)
 ```
 
-QNX-specific options: `-t <ns>` changes the system tick with `ClockPeriod()`,
-`-C <cpu>` pins the control thread with `ThreadCtl(_NTO_TCTL_RUNMASK)`, and
-memory is locked with `mlockall()`. `-o trace.csv` logs every cycle, which you
-can plot with `python3 tools/plot_trace.py trace.csv`.
+The rare multi-millisecond gaps are host stalls of the whole VM: QNX runs as a
+KVM guest inside WSL2 on a busy Windows desktop. See [docs/TESTING.md](docs/TESTING.md#3-qnx-os-80-qsti-qemu-x86_64).
+
+**Waking up on QNX: timer pulses.** QNX timers expire on the system tick (1 ms
+on the QSTI, and `ClockPeriod()` reports it cannot be changed). A POSIX
+`clock_nanosleep(TIMER_ABSTIME)` loop wakes at a random tick phase. In one boot
+it missed 9995 of 10000 cycles (it ran at 500 Hz). In the next it missed 114.
+So by default on QNX the loop is driven by a periodic timer that sends a
+**pulse** to a private channel (`timer_create` + `SIGEV_PULSE_INIT` +
+`MsgReceivePulse`). That loop stays locked to the tick and missed 41 and 17 cycles
+in the same two boots. `-T sleep` selects the POSIX path for comparison.
+
+Other QNX options: `-C <cpu>` pins the control thread with
+`ThreadCtl(_NTO_TCTL_RUNMASK)`, `-t <ns>` tries `ClockPeriod()`, and memory is
+locked with `mlockall()`. `-o trace.csv` logs every cycle, which you can plot
+with `python3 tools/plot_trace.py trace.csv`.
 
 ## Evidence of QNX use
 
@@ -171,8 +197,10 @@ can plot with `python3 tools/plot_trace.py trace.csv`.
 | QNX build integration (`libsocket`, `_QNX_SOURCE`, io-sock headers) | `port/cmake/QNX.cmake` |
 | qcc cross toolchain, both QNX 8.0 architectures | `cmake/qnx.nto.toolchain.cmake`, `scripts/build_qnx.sh` |
 | qnx-ports build-files integration | `qnx-ports/SOEM/` |
-| `ClockPeriod()`, `ThreadCtl(_NTO_TCTL_RUNMASK)` | `apps/ecat_rt_demo/ecat_rt_demo.c` |
-| QNX 8.0 QSTI in QEMU with a dedicated EtherCAT NIC | `qemu/run_qnx_ecat.sh`, `qemu/target_demo.sh` |
+| Periodic timer → pulse → `MsgReceivePulse` drives the RT loop | `apps/ecat_rt_demo/ecat_rt_demo.c`: `rt_thread()` |
+| `ThreadCtl(_NTO_TCTL_RUNMASK)`, `ClockPeriod()`, `mlockall()` | `apps/ecat_rt_demo/ecat_rt_demo.c` |
+| QNX 8.0 QSTI in QEMU with a dedicated EtherCAT NIC, scripted serial session | `qemu/run_qnx_ecat.sh`, `qemu/serial_session.py`, `qemu/run_demo.sh` |
+| Output captured on QNX 8.0 | `docs/results/qnx800_qemu_session.txt`, `docs/results/qnx800_*.svg` |
 
 ## Test status
 
@@ -181,7 +209,7 @@ can plot with `python3 tools/plot_trace.py trace.csv`.
 | macOS 27 (arm64, clang) | full `tests/run_host_tests.sh`, `-Werror` | pass |
 | Ubuntu 24.04 (gcc 13) | full `tests/run_host_tests.sh`, `-Werror` | pass |
 | FreeBSD 14.4 VM (`bpf(4)`, the stack io-sock derives from) | `slaveinfo` + `ecat_rt_demo` over `/dev/bpf` on a QEMU `-netdev dgram` NIC | pass: 3 slaves to OP, 10000 cycles, 0 I/O mismatches ([details](docs/TESTING.md)) |
-| QNX OS 8.0 QSTI (QEMU x86_64) | `target_demo.sh` | see [docs/TESTING.md](docs/TESTING.md) |
+| QNX OS 8.0 QSTI (QEMU/KVM x86_64) | qcc build (x86_64 + aarch64le, `-Werror`), `slaveinfo` + `ecat_rt_demo` over io-sock `/dev/bpf` on `vtnet1` | pass: 3 slaves to OP, 60000 cycles at 1 kHz, cycle jitter avg 36 µs / p99 177 µs, 0 I/O mismatches ([details](docs/TESTING.md#3-qnx-os-80-qsti-qemu-x86_64)) |
 
 ## Upstreaming
 

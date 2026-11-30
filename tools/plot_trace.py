@@ -3,8 +3,8 @@
 
     python3 tools/plot_trace.py trace.csv [-o trace.svg] [--title TEXT]
 
-Panels: the X/Y path of the two axes (should be a circle), wake-up latency
-over time, and a latency histogram. Standard library only.
+Panels: the X/Y path of the two axes (should be a circle), cycle jitter (or wake-up
+latency for old traces) over time, and its histogram. Standard library only.
 """
 
 import argparse
@@ -57,7 +57,9 @@ def main():
     out = a.out or a.trace.rsplit(".", 1)[0] + ".svg"
 
     t = [float(r["t"]) for r in rows]
-    lat = [int(r["latency_ns"]) / 1000.0 for r in rows]
+    # cycle jitter |period - cycle| when the trace has it (newer ecat_rt_demo), else wake-up latency
+    key, what = ("jitter_ns", "Cycle jitter") if "jitter_ns" in rows[0] else ("latency_ns", "Wake-up latency")
+    lat = [int(r[key]) / 1000.0 for r in rows]
     rtt = [int(r["rtt_ns"]) / 1000.0 for r in rows]
     has_xy = "x" in rows[0] and "y" in rows[0]
 
@@ -84,7 +86,7 @@ def main():
 
     # Panel 2: latency over time
     qx, qy, qw, qh = 420, 50, 440, 390
-    svg += frame(qx, qy, qw, qh, "Wake-up latency per cycle (µs)")
+    svg += frame(qx, qy, qw, qh, f"{what} per cycle (µs)")
     lmax = max(lat) if lat else 1
     ymax = max(10.0, lmax * 1.1)
     tmax = max(t[-1], 1e-6)
@@ -100,7 +102,7 @@ def main():
 
     # Panel 3: histogram + stats
     hx, hy, hw, hh = 880, 50, 300, 390
-    svg += frame(hx, hy, hw, hh, "Latency distribution")
+    svg += frame(hx, hy, hw, hh, f"{what} distribution")
     sl = sorted(lat)
     sr = sorted(rtt)
     bins = 30
@@ -118,10 +120,10 @@ def main():
     svg.append(text(bx0 + bw, by0 + bh + 14, f"{edge:.0f} µs (log count)", 10, "end", "#666"))
     stats = [
         f"cycles        {len(lat)}",
-        f"latency avg   {sum(lat)/len(lat):.1f} µs",
-        f"latency p99   {percentile(sl, 0.99):.1f} µs",
-        f"latency p99.9 {percentile(sl, 0.999):.1f} µs",
-        f"latency max   {sl[-1]:.1f} µs",
+        f"{what.split()[-1]} avg   {sum(lat)/len(lat):.1f} µs",
+        f"{what.split()[-1]} p99   {percentile(sl, 0.99):.1f} µs",
+        f"{what.split()[-1]} p99.9 {percentile(sl, 0.999):.1f} µs",
+        f"{what.split()[-1]} max   {sl[-1]:.1f} µs",
         f"round-trip avg {sum(rtt)/len(rtt):.1f} µs",
         f"round-trip max {sr[-1]:.1f} µs",
     ]

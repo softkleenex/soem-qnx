@@ -18,13 +18,22 @@
  * same hardware.
  *
  * QNX-specific features (guarded by __QNX__):
- *   -t <ns>   set the system tick with ClockPeriod() for finer timer
- *             resolution (needs the PROCMGR_AID_CLOCKPERIOD ability / root);
+ *   -T pulse  (default on QNX) wake the loop with a periodic timer that sends a
+ *             pulse to a private channel (timer_create + SIGEV_PULSE +
+ *             MsgReceivePulse). Timers expire on the system tick; a periodic
+ *             timer stays phase-locked to it, while a clock_nanosleep()
+ *             deadline lands at a random tick phase and wakes up to one tick
+ *             late. (The tick is not exactly 1 ms on PC hardware, so pulse
+ *             mode has no absolute deadline; the report's cycle-period jitter,
+ *             measured in both modes, is the fair comparison.)
+ *   -T sleep  clock_nanosleep(TIMER_ABSTIME) as on other systems;
+ *   -t <ns>   try to set the system tick with ClockPeriod() (QNX OS 8.0 on
+ *             the QEMU image answers "Not supported");
  *   -C <cpu>  pin the control thread with ThreadCtl(_NTO_TCTL_RUNMASK);
  *   memory is locked with mlockall() so no page fault can hit the loop.
  *
  * Usage: ecat_rt_demo <ifname> [-c cycle_us] [-d seconds] [-p prio]
- *                     [-C cpu] [-t tick_ns] [-o trace.csv] [-q]
+ *                     [-C cpu] [-T pulse|sleep] [-t tick_ns] [-o trace.csv] [-q]
  *   ifname is a NIC (e.g. vtnet1) or udp:<ip>:<port> for the simulator.
  *
  * Part of soem-qnx (https://github.com/softkleenex/soem-qnx). GPLv3.
@@ -46,6 +55,7 @@
 
 #ifdef __QNX__
 #include <sys/neutrino.h>
+#include <sys/siginfo.h>
 #endif
 
 #if defined(__APPLE__)
@@ -90,6 +100,7 @@ typedef struct
    int prio;
    int cpu;
    long tick_ns;
+   int use_pulse; /* QNX: periodic timer pulse instead of clock_nanosleep */
    const char *trace_path;
    int quiet;
 
@@ -105,6 +116,10 @@ typedef struct
    volatile long cycles;
    volatile long wkc_errors;
    volatile long overruns;
+   long stall_max; /* longest gap between two consecutive wake-ups */
+   long per_min, per_max, per_n;
+   double per_sum;
+   uint32 per_hist[HIST_US + 1]; /* |period - cycle| in us */
    volatile long loop_errors;
    volatile long loop_checked;
    volatile int last_wkc;
@@ -218,7 +233,8 @@ static double axis_reference(int n, double t, double *dref)
 static void *rt_thread(void *arg)
 {
    demo_t *d = arg;
-   struct timespec next, now, done, start;
+   struct timespec next, now, done, start, last;
+   int have_last = 0;
    long cycle_ns = (long)d->cycle_us * 1000L;
    long max_cycles = (long)d->duration_s * 1000000L / d->cycle_us;
    uint8 pattern = 0x01, prev_pattern = 0;
@@ -233,8 +249,38 @@ static void *rt_thread(void *arg)
    }
 #endif
 
-   clock_gettime(CLOCK_MONOTONIC, &next);
-   ts_add_ns(&next, cycle_ns);
+#ifdef __QNX__
+   int chid = -1, coid = -1;
+   timer_t timer;
+   struct _pulse pulse;
+   if (d->use_pulse)
+   {
+      struct sigevent ev;
+      struct itimerspec its;
+      chid = ChannelCreate(_NTO_CHF_PRIVATE);
+      coid = chid == -1 ? -1 : ConnectAttach(0, 0, chid, _NTO_SIDE_CHANNEL, 0);
+      SIGEV_PULSE_INIT(&ev, coid, SIGEV_PULSE_PRIO_INHERIT, _PULSE_CODE_MINAVAIL, 0);
+      its.it_value.tv_sec = its.it_interval.tv_sec = 0;
+      its.it_value.tv_nsec = its.it_interval.tv_nsec = cycle_ns;
+      if (coid == -1 || timer_create(CLOCK_MONOTONIC, &ev, &timer) == -1 ||
+          timer_settime(timer, 0, &its, NULL) == -1)
+      {
+         perror("periodic pulse timer (falling back to clock_nanosleep)");
+         d->use_pulse = 0;
+      }
+      else
+      {
+         /* anchor the ideal cycle grid at the first expiry */
+         MsgReceivePulse(chid, &pulse, sizeof(pulse), NULL);
+         clock_gettime(CLOCK_MONOTONIC, &next);
+      }
+   }
+   if (!d->use_pulse)
+#endif
+   {
+      clock_gettime(CLOCK_MONOTONIC, &next);
+      ts_add_ns(&next, cycle_ns);
+   }
    start = next;
 
    while (!d->stop && (max_cycles <= 0 || d->cycles < max_cycles))
@@ -243,9 +289,47 @@ static void *rt_thread(void *arg)
       int wkc;
       double t;
 
-      clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
+      long lat_abs, jit_ns = 0;
+#ifdef __QNX__
+      if (d->use_pulse)
+         MsgReceivePulse(chid, &pulse, sizeof(pulse), NULL);
+      else
+#endif
+         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
       clock_gettime(CLOCK_MONOTONIC, &now);
       lat_ns = ts_diff_ns(&now, &next);
+      if (have_last)
+      {
+         /* cycle-period jitter, the same measure in both wake-up modes */
+         long period = ts_diff_ns(&now, &last), pj = period - cycle_ns;
+         if (pj < 0)
+            pj = -pj;
+         if (pj < d->per_min)
+            d->per_min = pj;
+         if (pj > d->per_max)
+            d->per_max = pj;
+         if (period > d->stall_max)
+            d->stall_max = period;
+         d->per_sum += pj;
+         d->per_n++;
+         hist_add(d->per_hist, pj / 1000);
+         jit_ns = pj;
+#ifdef __QNX__
+         /* a pending timer pulse is not queued twice: count merged expiries */
+         if (d->use_pulse && period > cycle_ns + cycle_ns / 2)
+            d->overruns += (period + cycle_ns / 2) / cycle_ns - 1;
+#endif
+      }
+      last = now;
+      have_last = 1;
+#ifdef __QNX__
+      if (d->use_pulse)
+      {
+         lat_ns = 0; /* no absolute deadline in pulse mode */
+         next = now;
+      }
+#endif
+      lat_abs = lat_ns < 0 ? -lat_ns : lat_ns;
       t = ts_diff_ns(&next, &start) * 1e-9;
 
       /* --- compute outputs --- */
@@ -301,36 +385,48 @@ static void *rt_thread(void *arg)
       }
       pattern = (uint8)((pattern << 1) | (pattern >> 7));
 
-      if (lat_ns < d->lat_min)
-         d->lat_min = lat_ns;
-      if (lat_ns > d->lat_max)
-         d->lat_max = lat_ns;
+      if (lat_abs < d->lat_min)
+         d->lat_min = lat_abs;
+      if (lat_abs > d->lat_max)
+         d->lat_max = lat_abs;
       if (rtt_ns < d->rtt_min)
          d->rtt_min = rtt_ns;
       if (rtt_ns > d->rtt_max)
          d->rtt_max = rtt_ns;
-      d->lat_sum += lat_ns;
+      d->lat_sum += lat_abs;
       d->rtt_sum += rtt_ns;
-      hist_add(d->lat_hist, lat_ns / 1000);
+      hist_add(d->lat_hist, lat_abs / 1000);
       hist_add(d->rtt_hist, rtt_ns / 1000);
       if (d->trace && d->naxes)
       {
          fprintf(d->trace, "%.6f,%ld,%ld,%d", t, lat_ns, rtt_ns, wkc);
          for (i = 0; i < d->naxes; i++)
             fprintf(d->trace, ",%d", (int)d->last_pos[i]);
-         fputc('\n', d->trace);
+         fprintf(d->trace, ",%ld\n", jit_ns);
       }
       d->cycles++;
 
       /* --- next deadline; count and skip missed cycles --- */
       ts_add_ns(&next, cycle_ns);
       clock_gettime(CLOCK_MONOTONIC, &now);
+#ifdef __QNX__
+      if (d->use_pulse)
+         continue; /* late cycles show up as merged pulses (see above) */
+#endif
       while (ts_diff_ns(&now, &next) > 0)
       {
          d->overruns++;
          ts_add_ns(&next, cycle_ns);
       }
    }
+#ifdef __QNX__
+   if (d->use_pulse)
+   {
+      timer_delete(timer);
+      ConnectDetach(coid);
+      ChannelDestroy(chid);
+   }
+#endif
    d->stop = 1;
    return NULL;
 }
@@ -422,14 +518,21 @@ static void report(demo_t *d)
       return;
    }
    printf("\n=== ecat_rt_demo report: %ld cycles of %d us on %s ===\n", n, d->cycle_us, d->ifname);
-   printf("wake-up latency  min %6.1f  avg %6.1f  p99 %6ld  p99.9 %6ld  max %7.1f us\n",
-          d->lat_min / 1000.0, d->lat_sum / n / 1000.0, hist_percentile(d->lat_hist, n, 0.99),
-          hist_percentile(d->lat_hist, n, 0.999), d->lat_max / 1000.0);
+   if (d->per_n)
+      printf("cycle jitter     min %6.1f  avg %6.1f  p99 %6ld  p99.9 %6ld  max %7.1f us  (|period - %d us|)\n",
+             d->per_min / 1000.0, d->per_sum / d->per_n / 1000.0,
+             hist_percentile(d->per_hist, d->per_n, 0.99), hist_percentile(d->per_hist, d->per_n, 0.999),
+             d->per_max / 1000.0, d->cycle_us);
+   if (!d->use_pulse)
+      printf("wake-up latency  min %6.1f  avg %6.1f  p99 %6ld  p99.9 %6ld  max %7.1f us  (after the deadline)\n",
+             d->lat_min / 1000.0, d->lat_sum / n / 1000.0, hist_percentile(d->lat_hist, n, 0.99),
+             hist_percentile(d->lat_hist, n, 0.999), d->lat_max / 1000.0);
    printf("frame round-trip min %6.1f  avg %6.1f  p99 %6ld  p99.9 %6ld  max %7.1f us\n",
           d->rtt_min / 1000.0, d->rtt_sum / n / 1000.0, hist_percentile(d->rtt_hist, n, 0.99),
           hist_percentile(d->rtt_hist, n, 0.999), d->rtt_max / 1000.0);
    printf("overruns %ld   WKC errors %ld (expected WKC %d)\n", d->overruns, d->wkc_errors,
           d->expected_wkc);
+   printf("longest gap      %.1f us between two cycles\n", d->stall_max / 1000.0);
    if (d->io_slave)
       printf("I/O loopback     %ld checked, %ld mismatches\n", d->loop_checked, d->loop_errors);
    if (d->naxes)
@@ -445,7 +548,7 @@ static void usage(const char *prog)
 {
    fprintf(stderr,
            "usage: %s <ifname|udp:ip:port> [-c cycle_us] [-d seconds] [-p prio]\n"
-           "          [-C cpu] [-t tick_ns] [-o trace.csv] [-q]\n",
+           "          [-C cpu] [-T pulse|sleep] [-t tick_ns] [-o trace.csv] [-q]\n",
            prog);
 }
 
@@ -462,7 +565,10 @@ int main(int argc, char *argv[])
    d->duration_s = 10;
    d->prio = 60;
    d->cpu = -1;
-   d->lat_min = d->rtt_min = 1L << 40;
+#ifdef __QNX__
+   d->use_pulse = 1;
+#endif
+   d->lat_min = d->rtt_min = d->per_min = 1L << 40;
    if (argc < 2 || argv[1][0] == '-')
    {
       usage(argv[0]);
@@ -470,7 +576,7 @@ int main(int argc, char *argv[])
    }
    d->ifname = argv[1];
    optind = 2;
-   while ((opt = getopt(argc, argv, "c:d:p:C:t:o:q")) != -1)
+   while ((opt = getopt(argc, argv, "c:d:p:C:T:t:o:q")) != -1)
    {
       switch (opt)
       {
@@ -479,6 +585,7 @@ int main(int argc, char *argv[])
       case 'p': d->prio = atoi(optarg); break;
       case 'C': d->cpu = atoi(optarg); break;
       case 't': d->tick_ns = atol(optarg); break;
+      case 'T': d->use_pulse = strcmp(optarg, "pulse") == 0; break;
       case 'o': d->trace_path = optarg; break;
       case 'q': d->quiet = 1; break;
       default: usage(argv[0]); return 2;
@@ -516,7 +623,7 @@ int main(int argc, char *argv[])
    {
       d->trace = fopen(d->trace_path, "w");
       if (d->trace)
-         fprintf(d->trace, "t,latency_ns,rtt_ns,wkc%s%s\n", d->naxes > 0 ? ",x" : "",
+         fprintf(d->trace, "t,latency_ns,rtt_ns,wkc%s%s,jitter_ns\n", d->naxes > 0 ? ",x" : "",
                  d->naxes > 1 ? ",y" : "");
    }
 
@@ -545,8 +652,9 @@ int main(int argc, char *argv[])
       shut_down(d);
       return 1;
    }
-   printf("control loop running: %d us cycle, SCHED_FIFO priority %d, %d s\n", d->cycle_us,
-          d->prio, d->duration_s);
+   printf("control loop running: %d us cycle, SCHED_FIFO priority %d, %d s, woken by %s\n",
+          d->cycle_us, d->prio, d->duration_s,
+          d->use_pulse ? "a periodic timer pulse" : "clock_nanosleep");
 
    while (!d->stop)
    {

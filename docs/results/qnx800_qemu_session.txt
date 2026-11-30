@@ -1,0 +1,162 @@
+cd /tmp
+[root@qnxqemu /tmp]# for f in slaveinfo ecat_rt_demo target_demo.sh; do curl -s -O http://10.0.2.2:8000/$f; done; chmod +x slaveinfo ecat_rt_demo target_demo.sh h
+[root@qnxqemu /tmp]# uname -a
+QNX qnxqemu 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64
+[root@qnxqemu /tmp]# ifconfig vtnet1 up
+[root@qnxqemu /tmp]# ./slaveinfo vtnet1 -map
+SOEM (Simple Open EtherCAT Master)
+Slaveinfo
+Starting slaveinfo
+ecx_init on vtnet1 succeeded.
+3 slaves found and configured.
+Calculated workcounter 9
+
+Slave:1
+ Name:SimIO-8 DO/DI loopback
+ Output size: 8bits
+ Input size: 24bits
+ State: 4
+ Delay: 0[ns]
+ Has DC: 0
+ Activeports:1.1.0.0
+ Configured address: 1001
+ Man: 00000eca ID: 00010001 Rev: 00000001
+ SM0 A:0f00 L:   1 F:00010044 Type:3
+ SM1 A:1000 L:   3 F:00010000 Type:4
+ FMMU0 Ls:00000000 Ll:   1 Lsb:0 Leb:7 Ps:0f00 Psb:0 Ty:02 Act:01
+ FMMU1 Ls:0000000d Ll:   3 Lsb:0 Leb:7 Ps:1000 Psb:0 Ty:01 Act:01
+ FMMUfunc 0:1 1:2 2:0 3:0
+ MBX length wr: 0 rd: 0 MBX protocols : 00
+ CoE details: 00 FoE details: 00 EoE details: 00 SoE details: 00
+ Ebus current: 0[mA]
+ only LRD/LWR:0
+PDO mapping according to SII :
+  SM0 RXPDO 0x1600 Outputs
+     addr b   index: sub bitl data_type    name
+  [0x0000.0] 0x7000:0x01 0x08 UNSIGNED8    DO
+  SM1 TXPDO 0x1A00 Inputs
+     addr b   index: sub bitl data_type    name
+  [0x000D.0] 0x6000:0x01 0x08 UNSIGNED8    DI
+  [0x000E.0] 0x6000:0x02 0x10 UNSIGNED16   Counter
+
+Slave:2
+ Name:SimAxis velocity drive
+ Output size: 48bits
+ Input size: 80bits
+ State: 4
+ Delay: 0[ns]
+ Has DC: 0
+ Activeports:1.1.0.0
+ Configured address: 1002
+ Man: 00000eca ID: 00020001 Rev: 00000001
+ SM0 A:1100 L:   6 F:00010064 Type:3
+ SM1 A:1180 L:  10 F:00010020 Type:4
+ FMMU0 Ls:00000001 Ll:   6 Lsb:0 Leb:7 Ps:1100 Psb:0 Ty:02 Act:01
+ FMMU1 Ls:00000010 Ll:  10 Lsb:0 Leb:7 Ps:1180 Psb:0 Ty:01 Act:01
+ FMMUfunc 0:1 1:2 2:0 3:0
+ MBX length wr: 0 rd: 0 MBX protocols : 00
+ CoE details: 00 FoE details: 00 EoE details: 00 SoE details: 00
+ Ebus current: 0[mA]
+ only LRD/LWR:0
+PDO mapping according to SII :
+  SM0 RXPDO 0x1600 Command
+     addr b   index: sub bitl data_type    name
+  [0x0001.0] 0x6040:0x00 0x10 UNSIGNED16   Controlword
+  [0x0003.0] 0x60FF:0x00 0x20 INTEGER32    Target velocity
+  SM1 TXPDO 0x1A00 Feedback
+     addr b   index: sub bitl data_type    name
+  [0x0010.0] 0x6041:0x00 0x10 UNSIGNED16   Statusword
+  [0x0012.0] 0x6064:0x00 0x20 INTEGER32    Position actual
+  [0x0016.0] 0x606C:0x00 0x20 INTEGER32    Velocity actual
+
+Slave:3
+ Name:SimAxis velocity drive
+ Output size: 48bits
+ Input size: 80bits
+ State: 4
+ Delay: 0[ns]
+ Has DC: 0
+ Activeports:1.0.0.0
+ Configured address: 1003
+ Man: 00000eca ID: 00020001 Rev: 00000001
+ SM0 A:1100 L:   6 F:00010064 Type:3
+ SM1 A:1180 L:  10 F:00010020 Type:4
+ FMMU0 Ls:00000007 Ll:   6 Lsb:0 Leb:7 Ps:1100 Psb:0 Ty:02 Act:01
+ FMMU1 Ls:0000001a Ll:  10 Lsb:0 Leb:7 Ps:1180 Psb:0 Ty:01 Act:01
+ FMMUfunc 0:1 1:2 2:0 3:0
+ MBX length wr: 0 rd: 0 MBX protocols : 00
+ CoE details: 00 FoE details: 00 EoE details: 00 SoE details: 00
+ Ebus current: 0[mA]
+ only LRD/LWR:0
+PDO mapping according to SII :
+  SM0 RXPDO 0x1600 Command
+     addr b   index: sub bitl data_type    name
+  [0x0007.0] 0x6040:0x00 0x10 UNSIGNED16   Controlword
+  [0x0009.0] 0x60FF:0x00 0x20 INTEGER32    Target velocity
+  SM1 TXPDO 0x1A00 Feedback
+     addr b   index: sub bitl data_type    name
+  [0x001A.0] 0x6041:0x00 0x10 UNSIGNED16   Statusword
+  [0x001C.0] 0x6064:0x00 0x20 INTEGER32    Position actual
+  [0x0020.0] 0x606C:0x00 0x20 INTEGER32    Velocity actual
+End slaveinfo, close socket
+End program
+[root@qnxqemu /tmp]# ./ecat_rt_demo vtnet1 -d 10 -p 60 -o /tmp/pulse10.csv
+3 slave(s) on vtnet1, process image 13 out + 23 in bytes, expected WKC 9
+  #1 SimIO-8 DO/DI loopback   vendor 0x00000eca product 0x00010001    8/ 24 bits  <- digital I/O loopback
+  #2 SimAxis velocity drive   vendor 0x00000eca product 0x00020001   48/ 80 bits  <- axis X
+  #3 SimAxis velocity drive   vendor 0x00000eca product 0x00020001   48/ 80 bits  <- axis Y
+all slaves OPERATIONAL
+control loop running: 1000 us cycle, SCHED_FIFO priority 60, 10 s, woken by a periodic timer pulse
+t=  1.0s cycles=998     wkc=9/9 late(max)=   0.0us rtt(max)=1161.2us ovr=0 X=+100114 Y=  +1593
+t=  2.0s cycles=1998    wkc=9/9 late(max)=   0.0us rtt(max)=1161.2us ovr=1 X=   +350 Y=-201984
+t=  3.0s cycles=2999    wkc=9/9 late(max)=   0.0us rtt(max)=1161.2us ovr=1 X=-201259 Y=   +169
+t=  4.0s cycles=4000    wkc=9/9 late(max)=   0.0us rtt(max)=1232.8us ovr=1 X=   +467 Y=+201258
+t=  5.0s cycles=5001    wkc=9/9 late(max)=   0.0us rtt(max)=1534.9us ovr=2 X=+201258 Y=   -458
+t=  6.0s cycles=6001    wkc=9/9 late(max)=   0.0us rtt(max)=2113.2us ovr=16 X=  -1114 Y=-201255
+t=  7.0s cycles=7002    wkc=9/9 late(max)=   0.0us rtt(max)=2113.2us ovr=16 X=-201254 Y=  +1440
+t=  8.0s cycles=8003    wkc=9/9 late(max)=   0.0us rtt(max)=2113.2us ovr=16 X=  +1742 Y=+201251
+t=  9.0s cycles=9004    wkc=9/9 late(max)=   0.0us rtt(max)=2113.2us ovr=16 X=+201248 Y=  -2062
+t= 10.0s cycles=10000   wkc=9/9 late(max)=   0.0us rtt(max)=2113.2us ovr=17 X=   -479 Y=-201258
+
+=== ecat_rt_demo report: 10000 cycles of 1000 us on vtnet1 ===
+cycle jitter     min    0.0  avg   38.4  p99    170  p99.9    667  max 11167.6 us  (|period - 1000 us|)
+frame round-trip min  263.2  avg  391.3  p99    640  p99.9   1115  max  2113.2 us
+overruns 17   WKC errors 0 (expected WKC 9)
+longest gap      12167.6 us between two cycles
+I/O loopback     9999 checked, 0 mismatches
+axis tracking    rms 921  max 3167 counts (amplitude 200000)
+[root@qnxqemu /tmp]# curl -s -T /tmp/pulse10.csv http://10.0.2.2:8000/upload/qnx800_pulse_10s.csv
+[root@qnxqemu /tmp]# ./ecat_rt_demo vtnet1 -d 10 -p 60 -T sleep -q -o /tmp/sleep10.csv
+3 slave(s) on vtnet1, process image 13 out + 23 in bytes, expected WKC 9
+  #1 SimIO-8 DO/DI loopback   vendor 0x00000eca product 0x00010001    8/ 24 bits  <- digital I/O loopback
+  #2 SimAxis velocity drive   vendor 0x00000eca product 0x00020001   48/ 80 bits  <- axis X
+  #3 SimAxis velocity drive   vendor 0x00000eca product 0x00020001   48/ 80 bits  <- axis Y
+all slaves OPERATIONAL
+control loop running: 1000 us cycle, SCHED_FIFO priority 60, 10 s, woken by clock_nanosleep
+
+=== ecat_rt_demo report: 10000 cycles of 1000 us on vtnet1 ===
+cycle jitter     min    0.0  avg   43.8  p99    518  p99.9   1048  max 12028.1 us  (|period - 1000 us|)
+wake-up latency  min    0.4  avg  272.6  p99    420  p99.9    539  max   747.8 us  (after the deadline)
+frame round-trip min  254.3  avg  406.1  p99    687  p99.9   1304  max  1843.0 us
+overruns 114   WKC errors 0 (expected WKC 9)
+longest gap      13028.1 us between two cycles
+I/O loopback     9999 checked, 0 mismatches
+axis tracking    rms 2062  max 50782 counts (amplitude 200000)
+[root@qnxqemu /tmp]# curl -s -T /tmp/sleep10.csv http://10.0.2.2:8000/upload/qnx800_sleep_10s.csv
+[root@qnxqemu /tmp]# ./ecat_rt_demo vtnet1 -d 60 -p 60 -q -o /tmp/pulse60.csv
+3 slave(s) on vtnet1, process image 13 out + 23 in bytes, expected WKC 9
+  #1 SimIO-8 DO/DI loopback   vendor 0x00000eca product 0x00010001    8/ 24 bits  <- digital I/O loopback
+  #2 SimAxis velocity drive   vendor 0x00000eca product 0x00020001   48/ 80 bits  <- axis X
+  #3 SimAxis velocity drive   vendor 0x00000eca product 0x00020001   48/ 80 bits  <- axis Y
+all slaves OPERATIONAL
+control loop running: 1000 us cycle, SCHED_FIFO priority 60, 60 s, woken by a periodic timer pulse
+
+=== ecat_rt_demo report: 60000 cycles of 1000 us on vtnet1 ===
+cycle jitter     min    0.0  avg   36.1  p99    177  p99.9    668  max 16009.1 us  (|period - 1000 us|)
+frame round-trip min  252.1  avg  385.4  p99    618  p99.9   1221  max  3755.4 us
+overruns 84   WKC errors 0 (expected WKC 9)
+longest gap      17009.1 us between two cycles
+I/O loopback     59999 checked, 0 mismatches
+axis tracking    rms 1120  max 45164 counts (amplitude 200000)
+[root@qnxqemu /tmp]# curl -s -T /tmp/pulse60.csv http://10.0.2.2:8000/upload/qnx800_pulse_60s.csv
+[root@qnxqemu /tmp]# 

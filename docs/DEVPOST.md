@@ -37,9 +37,12 @@ not free software. With QNX Everywhere it now is, so we ported it.
   the stack, reads inbound frames only, unpacks multi-frame BPF reads, and keeps
   the source MAC that SOEM's cable redundancy depends on.
 - **Ships a real-time demo application** (`ecat_rt_demo`). It runs a 1 kHz
-  SCHED_FIFO control loop that drives two servo axes along a circle and runs a
-  digital-I/O loopback check, then reports wake-up latency and frame round-trip
-  percentiles (p99, p99.9, max). It uses QNX-specific `ClockPeriod()` and
+  SCHED_FIFO control loop that drives two servo axes along a circle and checks
+  a digital-I/O loopback every cycle, then reports cycle jitter and frame
+  round-trip percentiles (p99, p99.9, max). On QNX the loop is woken by a
+  periodic timer that delivers a **pulse** to a private channel
+  (`timer_create` + `SIGEV_PULSE_INIT` + `MsgReceivePulse`), which stays locked
+  to the system tick. It can also pin itself to a CPU with
   `ThreadCtl(_NTO_TCTL_RUNMASK)`.
 - **Includes a virtual EtherCAT segment** (`ecatsim.py`), so anyone can try
   EtherCAT on QNX in QEMU without hardware. It simulates EtherCAT slave
@@ -68,7 +71,12 @@ not free software. With QNX Everywhere it now is, so we ported it.
    `simple_ng`, `ecat_rt_demo`) against the simulator on Linux and macOS on
    every push.
 6. We tested the BPF path on FreeBSD 14.4, the stack io-sock is ported from,
-   in a VM wired to the simulator. Then we ran it on QNX 8.0 in QEMU.
+   in a VM wired to the simulator.
+7. We ran it on QNX OS 8.0: the Quick Start Target Image in QEMU/KVM, with
+   `vtnet1` wired to the simulator. A small script logs in on the serial
+   console and runs the whole session (`qemu/run_demo.sh`). The first runs
+   showed that the loop's wake-up method decides whether it really runs at
+   1 kHz (see Challenges), so we added the pulse-timer mode and measured both.
 
 ## Challenges we ran into
 
@@ -78,14 +86,33 @@ not free software. With QNX Everywhere it now is, so we ported it.
 - **Capturing our own frames.** Without `BIOCSDIRECTION`, the master reads
   back the frame it just sent and takes it for the reply from the ring. The
   working counter then looks valid even though no slave saw the frame.
+- **The 1 ms tick.** On the QNX 8.0 image the system tick is 1 ms and
+  `ClockPeriod()` cannot change it ("Not supported"). Timers expire on ticks, so a
+  POSIX `clock_nanosleep(TIMER_ABSTIME)` loop wakes at whatever phase the tick
+  has relative to its deadline. In one boot the loop missed **9995 of 10000**
+  cycles (it quietly ran at 500 Hz). In the next boot it missed 114. A QNX
+  periodic timer that sends a pulse is tick-locked and missed 41 and 17 cycles
+  in the same two boots. On QNX, the QNX-native primitive is the reliable choice
+  here, and the demo now uses it by default.
+- **Measuring honestly.** Our first jitter numbers drifted because we compared
+  wake-ups against an ideal 1.000 ms grid, but the tick-driven timer period is
+  slightly different. We switched to cycle-period jitter (time between two
+  consecutive wake-ups minus 1 ms), which treats both wake-up methods the same.
+  QNX does not queue a timer pulse twice, so merged expiries after a host stall
+  are counted as overruns.
 - **Testing a fieldbus stack without a fieldbus.** We wrote a slave simulator
   realistic enough that SOEM's configuration code accepts it, including
   refusing SAFE-OP when the SyncManagers are misconfigured.
 
 ## Accomplishments that we're proud of
 
-- An unmodified upstream master configures and runs three simulated slaves at
-  1 kHz with zero working-counter errors and zero I/O loopback mismatches.
+- On QNX OS 8.0 (QEMU/KVM), an unmodified upstream master brings three
+  simulated slaves to OP through io-sock BPF and runs them at 1 kHz. Over
+  60,000 cycles with the pulse timer: average cycle jitter 36 µs, p99 177 µs,
+  0 I/O loopback mismatches, 0 working-counter errors. In all six QNX runs
+  (159,992 checked cycles), no frame carried wrong I/O data.
+- The same holds on the host and in CI: zero working-counter errors and zero
+  I/O mismatches against the simulator.
 - With 2% injected frame loss, every lost frame is detected and reported, not hidden.
 - The QNX port builds with `-Werror` on QNX, Linux, macOS and FreeBSD, and is
   tested end to end on three of them in CI or a VM.
@@ -94,11 +121,18 @@ not free software. With QNX Everywhere it now is, so we ported it.
 
 - io-sock's FreeBSD heritage makes BPF a capable raw-Ethernet API, and the QNX
   docs point you to FreeBSD's man pages for the details.
-- QEMU's dgram backend is an easy way to give a QNX guest a private
-  "physical" Ethernet link to a host process.
+- QEMU's dgram (or `socket,udp=`) backend is an easy way to give a QNX guest a
+  private "physical" Ethernet link to a host process.
+- On a tick-based kernel, how a periodic loop waits matters as much as its
+  priority. QNX's timer pulses are the natural fit for a cyclic fieldbus master.
+- Numbers from a VM inside a VM on a busy desktop include host stalls (rare
+  10 to 17 ms gaps). We report them, label them, and leave bare-metal
+  measurements on a Raspberry Pi as the next step.
 
 ## What's next
 
+- Run the aarch64le build on a Raspberry Pi 4/5 with real EtherCAT slaves
+  and publish bare-metal jitter numbers.
 - Distributed-clock (DC) simulation, and CoE mailbox support in the simulator,
   so CiA 402 drives can be emulated.
 - A QNX resource manager that exposes the process image as `/dev/ecat/...`,
@@ -112,8 +146,9 @@ not free software. With QNX Everywhere it now is, so we ported it.
 | io-sock BPF transport | `port/oshw/qnx/nicdrv.c`: `ecx_open_bpf()`, `ecx_raw_recv()`, `ecx_wait_readable()` |
 | QNX real-time OS layer | `port/osal/qnx/osal.c`: `osal_thread_create_rt()`, `osal_mutex_create()` |
 | QNX build integration | `port/cmake/QNX.cmake`, `cmake/qnx.nto.toolchain.cmake`, `qnx-ports/SOEM/` |
-| QNX APIs in the demo | `apps/ecat_rt_demo/ecat_rt_demo.c`: `ClockPeriod()`, `ThreadCtl(_NTO_TCTL_RUNMASK)`, `mlockall()` |
-| QNX 8.0 target run | `qemu/run_qnx_ecat.sh`, `qemu/target_demo.sh`, results in `docs/TESTING.md` |
+| QNX timer pulses / message passing in the RT loop | `apps/ecat_rt_demo/ecat_rt_demo.c`: `rt_thread()` (`ChannelCreate`, `ConnectAttach`, `SIGEV_PULSE_INIT`, `timer_create`, `MsgReceivePulse`) |
+| Other QNX APIs in the demo | `ThreadCtl(_NTO_TCTL_RUNMASK)`, `ClockPeriod()` (reports "Not supported" on the image), `mlockall()` |
+| QNX 8.0 target run | `qemu/run_qnx_ecat.sh`, `qemu/serial_session.py`, `qemu/run_demo.sh`; output in `docs/results/qnx800_qemu_session.txt`, numbers in `docs/TESTING.md` §3 |
 
 ## Built with
 
@@ -122,13 +157,11 @@ QNX SDP 8.0 · io-sock · C · CMake · qcc · QEMU · Python · SOEM
 ## Build and run instructions (summary)
 
 - **QNX version:** QNX OS 8.0 (SDP 8.0, QNX Everywhere)
-- **Target:** QEMU x86_64 (QNX 8.0 Quick Start Target Image); aarch64le also builds
+- **Target:** QEMU x86_64 with KVM (QNX 8.0 Quick Start Target Image 0.5.0); aarch64le also builds
 - **Toolchain:** qcc (`gcc_ntox86_64` / `gcc_ntoaarch64le`) + CMake ≥ 3.28
 
 ```bash
 source ~/qnx800/qnxsdp-env.sh && scripts/build_qnx.sh x86_64
-python3 sim/ecatsim.py --listen 127.0.0.1:6001 --slaves io,axis,axis
-qemu/run_qnx_ecat.sh ~/qnx800/images/qemu/qemu
-scp -P 2222 build/qnx-x86_64/install/bin/{slaveinfo,ecat_rt_demo} qemu/target_demo.sh root@localhost:/tmp/
-ssh -p 2222 root@localhost /tmp/target_demo.sh vtnet1 10
+cd ~/qnx800/images/qemu && ./unpack_qemu_image.sh && cd -
+qemu/run_demo.sh ~/qnx800/images/qemu/qemu   # boots QNX, runs slaveinfo + ecat_rt_demo on vtnet1
 ```

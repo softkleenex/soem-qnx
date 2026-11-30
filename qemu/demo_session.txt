@@ -1,0 +1,15 @@
+#timeout 30
+cd /tmp
+for f in slaveinfo ecat_rt_demo target_demo.sh; do curl -s -O http://10.0.2.2:8000/$f; done; chmod +x slaveinfo ecat_rt_demo target_demo.sh
+uname -a
+ifconfig vtnet1 up
+#timeout 60
+./slaveinfo vtnet1 -map
+#timeout 60
+./ecat_rt_demo vtnet1 -d 10 -p 60 -o /tmp/pulse10.csv
+curl -s -T /tmp/pulse10.csv http://10.0.2.2:8000/upload/qnx800_pulse_10s.csv
+./ecat_rt_demo vtnet1 -d 10 -p 60 -T sleep -q -o /tmp/sleep10.csv
+curl -s -T /tmp/sleep10.csv http://10.0.2.2:8000/upload/qnx800_sleep_10s.csv
+#timeout 200
+./ecat_rt_demo vtnet1 -d 60 -p 60 -q -o /tmp/pulse60.csv
+curl -s -T /tmp/pulse60.csv http://10.0.2.2:8000/upload/qnx800_pulse_60s.csv

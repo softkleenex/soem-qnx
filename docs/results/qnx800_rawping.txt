@@ -1,0 +1,22 @@
+# ./rawping vtnet1 20 20000
+reply seq=0 rtt=331.0 us
+reply seq=1 rtt=316.5 us
+reply seq=2 rtt=353.3 us
+reply seq=3 rtt=499.3 us
+reply seq=4 rtt=738.8 us
+reply seq=5 rtt=391.3 us
+reply seq=6 rtt=416.7 us
+reply seq=7 rtt=391.5 us
+reply seq=8 rtt=491.6 us
+reply seq=9 rtt=413.1 us
+reply seq=10 rtt=472.8 us
+reply seq=11 rtt=382.9 us
+reply seq=12 rtt=411.7 us
+reply seq=13 rtt=365.1 us
+reply seq=14 rtt=404.6 us
+reply seq=15 rtt=418.3 us
+reply seq=16 rtt=525.7 us
+reply seq=17 rtt=388.2 us
+reply seq=18 rtt=363.9 us
+reply seq=19 rtt=498.7 us
+vtnet1: 20/20 replies, rtt min/avg/max = 316.5/428.7/738.8 us

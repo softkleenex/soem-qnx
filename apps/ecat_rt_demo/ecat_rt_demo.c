@@ -79,6 +79,7 @@ static int clock_nanosleep(clockid_t clk, int flags, const struct timespec *t, s
 #define AXIS_PRODUCT  0x00020001u
 #define MAX_AXES      4
 #define HIST_US       20000 /* histogram range: 0..20 ms in 1 us bins */
+#define RT_STACK_SIZE (256 * 1024)
 
 typedef struct
 {
@@ -520,6 +521,10 @@ int main(int argc, char *argv[])
    }
 
    pthread_attr_init(&attr);
+   /* With mlockall(MCL_FUTURE) every page of the stack is locked up front, so
+    * use a small explicit stack instead of the (often 8 MiB) default, which
+    * can exceed the locked-memory limit and make pthread_create fail. */
+   pthread_attr_setstacksize(&attr, RT_STACK_SIZE);
    pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
    pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
    memset(&sp, 0, sizeof(sp));

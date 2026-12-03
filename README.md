@@ -7,6 +7,8 @@ widely used open-source EtherCAT master, to **QNX OS 8.0**. It also includes
 a **virtual EtherCAT segment**, so you can develop and demo EtherCAT
 applications on QNX in QEMU without any fieldbus hardware.
 
+**Demo video (1:49):** https://youtu.be/Ef-adeh4Nmk
+
 EtherCAT is the dominant real-time fieldbus for robots, CNC machines,
 semiconductor equipment and medical motion systems. A deterministic RTOS like
 QNX is exactly where an EtherCAT master belongs, but SOEM had no QNX port. A

@@ -10,6 +10,8 @@
 
 **Codelab (Best Codelab / Tutorial):** https://github.com/softkleenex/soem-qnx/blob/main/docs/CODELAB.md
 
+**Demo video:** https://youtu.be/Ef-adeh4Nmk
+
 **Tagline:** Robots, CNC machines and medical motion systems talk EtherCAT. Now QNX 8.0 can be their master.
 
 ---
